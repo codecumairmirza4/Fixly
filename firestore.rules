@@ -1,0 +1,491 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function serviceName(id) {
+      return {
+        'home_cleaning': 'Home Cleaning',
+        'ac_service': 'AC Service',
+        'plumbing_repair': 'Plumbing',
+        'electrical_repair': 'Electrical Repair',
+        'vehicle_service': 'Vehicle Service',
+        'appliance_repair': 'Appliance Repair',
+        'painting': 'Painting',
+        'carpentry': 'Carpentry',
+        'cleaning_deep': 'Deep Cleaning',
+        'cleaning_sofa': 'Sofa Cleaning',
+        'cleaning_carpet': 'Carpet Cleaning',
+        'cleaning_tank': 'Water Tank Cleaning',
+        'plumbing_drain': 'Drain Cleaning',
+        'plumbing_tap': 'Tap & Sink Repair',
+        'plumbing_toilet': 'Toilet Repair',
+        'plumbing_pump': 'Water Pump Service',
+        'appliances_fridge': 'Fridge Repair',
+        'appliances_freezer': 'Deep Freezer Repair',
+        'appliances_oven': 'Oven Repair',
+        'appliances_microwave': 'Microwave Repair',
+        'appliances_washer': 'Washing Machine Repair',
+        'appliances_dryer': 'Dryer Repair',
+        'appliances_dishwasher': 'Dishwasher Repair',
+        'appliances_geyser': 'Electric Geyser Repair',
+        'appliances_dispenser': 'Water Dispenser Repair',
+        'appliances_cooler': 'Air Cooler Service',
+        'appliances_small': 'Small Appliances',
+        'electronics_mobile': 'Mobile Phone Repair',
+        'electronics_computer': 'Computer Repair',
+        'electronics_laptop': 'Laptop Repair',
+        'electronics_tablet': 'Tablet Repair',
+        'electronics_tv': 'TV Repair',
+        'electronics_printer': 'Printer Repair',
+        'electronics_network': 'Wi-Fi & Networking',
+        'vehicle_oil': 'Oil & Filter Change',
+        'vehicle_battery': 'Car Battery Service',
+        'vehicle_brakes': 'Brake Repair',
+        'vehicle_tyre': 'Tyre Service',
+        'vehicle_bike': 'Motorbike Repair',
+        'vehicle_carac': 'Car AC Service',
+        'home_tiles': 'Tile & Masonry Work',
+        'home_locks': 'Locksmith',
+        'home_handyman': 'Handyman',
+        'home_roof': 'Waterproofing',
+        'electrical_wiring': 'House Wiring',
+        'electrical_switches': 'Switches & Sockets',
+        'electrical_lights': 'Lighting Installation',
+        'electrical_fans': 'Ceiling Fan Service',
+        'electrical_breaker': 'Circuit Breaker Repair',
+        'electrical_ups': 'UPS & Inverters'
+      }.get(id, '');
+    }
+
+    function openRequest(d) {
+      return d.status == 'open' && d.createdAt + duration.value(7, 'd') > request.time
+        && (d.preferredAt == null || d.preferredAt > request.time)
+        && (!('expiresAt' in d) || d.expiresAt > request.time);
+    }
+    function board(d, id) {
+      return /databases/$(database)/documents/request_boards/$(d.serviceId)/cities/$(d.city)/jobs/$(id);
+    }
+
+      function eligible(uid, serviceKey, city) {
+        let tech = get(/databases/$(database)/documents/technician_profiles/$(uid)).data;
+        let labels = tech.serviceCategories;
+        return get(/databases/$(database)/documents/users/$(uid)).data.role == 'technician'
+          && tech.onboardingCompleted == true && city in tech.cities
+          && (serviceKey in labels || serviceName(serviceKey) in labels
+              || (serviceKey == 'ac_service' && 'AC Repair' in labels)
+              || (serviceKey == 'plumbing_repair' && 'Plumbing Repair' in labels));
+      }
+
+    match /{parent=**}/request_quotes/{quoteId} {
+      allow list: if request.auth != null && resource.data.technicianId == request.auth.uid;
+    }
+
+    match /request_boards/{serviceKey}/cities/{city}/jobs/{id} {
+      function matchesSource(job) {
+        let source = getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/service_requests/$(id)).data;
+        return job.keys().hasOnly(['ownerId','details','area','district','region','preferredAt','expiresAt'])
+          && job.ownerId == request.auth.uid && source.status == 'open'
+          && source.city == city && source.serviceId == serviceKey
+          && job.area == source.area && job.district == source.district && job.region == source.region
+          && job.details == source.details && job.preferredAt == source.preferredAt
+          && job.expiresAt == source.expiresAt && job.expiresAt > request.time;
+      }
+      allow create: if request.auth != null && matchesSource(request.resource.data);
+      allow get,list: if request.auth != null && eligible(request.auth.uid, serviceKey, city) && resource.data.expiresAt > request.time;
+      allow delete: if request.auth != null && resource.data.ownerId == request.auth.uid
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/service_requests/$(id)).data.status in ['cancelled','booked'];
+    }
+
+    // USER PROFILES
+    match /users/{userId} {
+
+      function isProfileOwner() {
+        return request.auth != null
+               && request.auth.uid == userId;
+      }
+
+      // Read only your own user profile.
+      allow read: if isProfileOwner();
+
+      // Create initial user profile.
+      allow create: if isProfileOwner()
+                    && request.resource.data.keys().hasAll([
+                      'fullName',
+                      'email',
+                      'role',
+                      'profileCompleted',
+                      'createdAt'
+                    ])
+                    && request.resource.data.keys().hasOnly([
+                      'fullName',
+                      'email',
+                      'role',
+                      'profileCompleted',
+                      'createdAt'
+                    ])
+                    && request.resource.data.fullName is string
+                    && request.resource.data.fullName.size() >= 3
+                    && request.resource.data.email
+                       == request.auth.token.email
+                    && request.resource.data.role == null
+                    && request.resource.data.profileCompleted == false
+                    && request.resource.data.createdAt == request.time;
+
+      // Complete initial profile and select role.
+      allow update: if isProfileOwner()
+                    && resource.data.role == null
+                    && resource.data.profileCompleted == false
+                    && request.resource.data.diff(resource.data)
+                       .affectedKeys()
+                       .hasOnly([
+                         'role',
+                         'profileCompleted',
+                         'updatedAt'
+                       ])
+                    && request.resource.data.role
+                       in ['customer', 'technician']
+                    && request.resource.data.profileCompleted == true
+                    && request.resource.data.updatedAt == request.time;
+
+      // Update customer personal information.
+      // Email and account role remain unchanged.
+      allow update: if isProfileOwner()
+                    && resource.data.role == 'customer'
+                    && resource.data.profileCompleted == true
+                    && request.resource.data.diff(resource.data)
+                       .affectedKeys()
+                       .hasOnly([
+                         'fullName',
+                         'phoneNumber',
+                         'photoURL',
+                         'updatedAt'
+                       ])
+                    && request.resource.data.fullName is string
+                    && request.resource.data.fullName.size() >= 3
+                    && request.resource.data.updatedAt == request.time
+                    && (
+                      !('phoneNumber' in request.resource.data)
+                      || request.resource.data.phoneNumber is string
+                    )
+                    && (
+                      !('photoURL' in request.resource.data)
+                      || request.resource.data.photoURL is string
+                    );
+
+      allow delete: if false;
+
+      // Phase 5. A request and its private address must be created together.
+      match /service_requests/{requestId} {
+        function customer() {
+          let account = get(/databases/$(database)/documents/users/$(userId)).data;
+          return isProfileOwner() && account.role == 'customer' && account.profileCompleted == true;
+        }
+        function text(value, limit) {
+          return value is string && value.size() <= limit && value.matches('(?s).*[^\\s].*');
+        }
+        function validRequest(d) {
+          return d.keys().hasOnly(['serviceId','details','city','area','region','district','preferredAt','createdAt','status','expiresAt'])
+            && serviceName(d.serviceId) != ''
+            && d.status == 'open' && d.createdAt == request.time
+            && text(d.details,1000) && text(d.city,150) && text(d.area,150)
+            && d.region is string && d.region.size() <= 150
+            && d.district is string && d.district.size() <= 150
+            && (d.preferredAt == null || (d.preferredAt is timestamp && d.preferredAt > request.time));
+        }
+        function validWindow(d) {
+          return d.expiresAt is timestamp && d.expiresAt > request.time
+            && d.expiresAt <= d.createdAt + duration.value(7, 'd')
+            && (d.preferredAt == null || d.expiresAt <= d.preferredAt)
+            && d.city.matches('[^/]+') && d.city != '.' && d.city != '..'
+            && getAfter(board(d,requestId)).data.ownerId == userId;
+        }
+        function source() {
+          return /databases/$(database)/documents/users/$(userId)/service_requests/$(requestId);
+        }
+        function offer(uid) {
+          return /databases/$(database)/documents/users/$(userId)/service_requests/$(requestId)/request_quotes/$(uid);
+        }
+        function booking() {
+          return /databases/$(database)/documents/users/$(userId)/service_requests/$(requestId)/bookings/confirmed;
+        }
+        function winner(uid) {
+          return getAfter(source()).data.status == 'booked'
+            && getAfter(source()).data.technicianId == uid;
+        }
+        function selectedTechnician() {
+          return request.auth != null && get(booking()).data.technicianId == request.auth.uid;
+        }
+        function accept(before, after) {
+          let uid = after.technicianId;
+          let q = get(offer(uid)).data;
+          return after.diff(before).affectedKeys().hasOnly(['status','technicianId','acceptedAt'])
+            && after.status == 'booked' && after.acceptedAt == request.time
+            && q.status == 'active' && q.expiresAt > request.time
+            && eligible(uid,before.serviceId,before.city)
+            && getAfter(offer(uid)).data.status == 'accepted'
+            && !exists(booking()) && getAfter(booking()).data.technicianId == uid
+            && !existsAfter(board(before,requestId));
+        }
+        allow update: if customer() && openRequest(resource.data)
+          && request.resource.data.status == 'booked' && accept(resource.data,request.resource.data);
+        allow get: if request.auth != null && exists(offer(request.auth.uid));
+
+        match /request_quotes/{uid} {
+          function amount(n) { return n is int && n >= 0 && n <= 10000000; }
+          function valid(q, job) {
+            return q.keys().hasOnly(['technicianId','name','serviceId','city','labour','materials',
+                'inspection','scope','duration','updatedAt','expiresAt','status'])
+              && q.technicianId == uid && q.serviceId == job.serviceId && q.city == job.city
+              && q.name == get(/databases/$(database)/documents/technician_profiles/$(uid)).data.fullName
+              && amount(q.labour) && amount(q.materials) && amount(q.inspection)
+              && q.labour + q.materials + q.inspection > 0
+              && text(q.scope,800) && text(q.duration,80)
+              && q.status == 'active' && q.updatedAt == request.time
+              && q.expiresAt is timestamp && q.expiresAt > request.time && q.expiresAt <= job.expiresAt;
+          }
+          function author() {
+            return request.auth != null && request.auth.uid == uid && userId != uid;
+          }
+          function canQuote() {
+            let job = get(source()).data;
+            return openRequest(job) && eligible(uid,job.serviceId,job.city)
+              && get(board(job,requestId)).data.ownerId == userId && valid(request.resource.data,job);
+          }
+          allow get: if author() || customer();
+          allow list: if customer();
+          allow create: if author() && canQuote();
+          allow update: if author() && resource.data.status == 'active'
+            && resource.data.expiresAt > request.time && openRequest(get(source()).data)
+            && (canQuote() || (request.resource.data.status == 'withdrawn'
+              && request.resource.data.updatedAt == request.time
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt'])));
+          allow update: if customer() && winner(uid) && resource.data.status == 'active'
+            && request.resource.data.status == 'accepted'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+        }
+
+        match /bookings/{key} {
+          allow get: if key == 'confirmed' && (customer() || selectedTechnician());
+          allow create: if key == 'confirmed' && customer() && openRequest(get(source()).data)
+            && winner(request.resource.data.technicianId)
+            && request.resource.data.keys().hasOnly(['technicianId','quote','createdAt','status','preferredAt','serviceId'])
+            && request.resource.data.status == 'confirmed' && request.resource.data.createdAt == request.time
+            && request.resource.data.serviceId == get(source()).data.serviceId
+            && request.resource.data.preferredAt == get(source()).data.preferredAt
+            && request.resource.data.quote == getAfter(offer(request.resource.data.technicianId)).data;
+        }
+
+        allow read: if customer();
+        allow update: if customer() && openRequest(resource.data) && (
+          (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','cancelledAt'])
+           && request.resource.data.status == 'cancelled' && request.resource.data.cancelledAt == request.time
+           && (!('expiresAt' in resource.data) || !existsAfter(board(resource.data,requestId))))
+          || (!('expiresAt' in resource.data)
+           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['expiresAt'])
+           && validWindow(request.resource.data)));
+        allow create: if customer() && validRequest(request.resource.data)
+          && (!('expiresAt' in request.resource.data) || validWindow(request.resource.data))
+          && existsAfter(/databases/$(database)/documents/users/$(userId)/service_requests/$(requestId)/private/address);
+
+        match /private/{key} {
+          allow get: if key == 'address' && (customer() || selectedTechnician());
+          allow create: if customer() && key == 'address'
+            && !exists(/databases/$(database)/documents/users/$(userId)/service_requests/$(requestId))
+            && existsAfter(/databases/$(database)/documents/users/$(userId)/service_requests/$(requestId))
+            && request.resource.data.keys().hasOnly(['street','house','landmark','pin'])
+            && text(request.resource.data.street,200) && text(request.resource.data.house,150)
+            && request.resource.data.landmark is string && request.resource.data.landmark.size() <= 300
+            && (request.resource.data.pin == null || request.resource.data.pin is latlng);
+        }
+      }
+
+      // CUSTOMER SAVED PROFESSIONALS
+      match /saved_professionals/{technicianId} {
+
+        function isCustomerOwner() {
+          let owner = get(/databases/$(database)/documents/users/$(userId)).data;
+          return isProfileOwner() && owner.role == 'customer'
+                 && owner.profileCompleted == true;
+        }
+
+        // Read your own saved professionals.
+        allow read: if isCustomerOwner();
+
+        // Save a technician.
+        allow create: if isCustomerOwner()
+                      && technicianId != userId
+                      && exists(/databases/$(database)/documents/public_technicians/$(technicianId))
+                      && get(/databases/$(database)/documents/technician_profiles/$(technicianId)).data.onboardingCompleted == true
+                      && get(/databases/$(database)/documents/users/$(technicianId)).data.role == 'technician'
+                      && request.resource.data.keys().hasOnly([
+                        'technicianId',
+                        'savedAt'
+                      ])
+                      && request.resource.data.keys().hasAll([
+                        'technicianId',
+                        'savedAt'
+                      ])
+                      && request.resource.data.technicianId == technicianId
+                      && request.resource.data.savedAt == request.time;
+
+        // Remove a saved technician.
+        allow delete: if isCustomerOwner();
+
+        // Saved documents cannot be modified.
+        allow update: if false;
+      }
+    }
+
+    // Only a completed technician may publish their own display fields.
+    match /public_technicians/{uid} {
+      function customer() {
+        let user = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+        return user.role == 'customer' && user.profileCompleted == true;
+      }
+      function owner() {
+        return request.auth.uid == uid
+          && get(/databases/$(database)/documents/users/$(uid)).data.role == 'technician';
+      }
+      function matchesProfile(card) {
+        let profile = getAfter(/databases/$(database)/documents/technician_profiles/$(uid)).data;
+        return profile.onboardingCompleted == true
+          && profile.userId == uid
+          && card.keys().hasOnly(['fullName', 'experienceRange', 'serviceCategories',
+                                  'cities', 'serviceAreas', 'profilePhotoUrl', 'businessName'])
+          && card.get('businessName', '') == profile.get('businessName', '')
+          && card.fullName == profile.fullName
+          && card.experienceRange == profile.experienceRange
+          && card.serviceCategories == profile.serviceCategories
+          && card.cities == profile.cities
+          && card.serviceAreas == profile.serviceAreas
+          && card.profilePhotoUrl == profile.get('profilePhotoUrl', null);
+      }
+      allow get: if request.auth != null && (owner() || customer());
+      allow list: if request.auth != null && customer();
+      allow create, update: if request.auth != null && owner()
+                            && matchesProfile(request.resource.data);
+    }
+
+    match /technician_portfolios/{uid} {
+      function published() {
+        return get(/databases/$(database)/documents/technician_profiles/$(uid)).data.onboardingCompleted == true
+          && get(/databases/$(database)/documents/users/$(uid)).data.role == 'technician'
+          && exists(/databases/$(database)/documents/public_technicians/$(uid));
+      }
+      function viewer() {
+        let user = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+        return user.role == 'customer' && user.profileCompleted == true;
+      }
+      function photo(key) {
+        let value = request.resource.data.get(key, '');
+        return value is string && value.size() <= 32768
+          && (value == '' || value.matches('data:image/jpeg;base64,[A-Za-z0-9+/]+=*'));
+      }
+      allow get: if request.auth != null && published() && (request.auth.uid == uid || viewer());
+      allow create, update: if request.auth != null && request.auth.uid == uid && published()
+        && request.resource.data.keys().hasOnly(['first', 'second', 'third'])
+        && photo('first') && photo('second') && photo('third');
+    }
+
+    // TECHNICIAN PROFESSIONAL PROFILES
+    match /technician_profiles/{userId} {
+
+      function isProfileOwner() {
+        return request.auth != null
+               && request.auth.uid == userId;
+      }
+
+      function isTechnician() {
+        return get(
+          /databases/$(database)/documents/users/$(userId)
+        ).data.role == 'technician';
+      }
+
+      function validProfile(data) {
+        return data.userId == userId
+               && data.fullName is string
+               && data.get('businessName', '') is string
+               && data.get('businessName', '').size() <= 80
+               && data.phoneNumber is string
+               && (data.profilePhotoUrl == null
+                   || data.profilePhotoUrl is string)
+               && data.bio is string
+               && data.experienceRange is string
+               && data.serviceCategories is list
+               && data.cities is list
+               && data.serviceAreas is list
+               && data.availability is map
+               && data.availability.keys().hasAll([
+                 'workingDays',
+                 'startTime',
+                 'endTime'
+               ])
+               && data.availability.workingDays is list
+               && data.availability.startTime is string
+               && data.availability.endTime is string
+               && data.onboardingCompleted is bool
+               && data.updatedAt == request.time;
+      }
+
+      // Customers use public_technicians only.
+      allow get: if isProfileOwner() && isTechnician();
+
+      // Create a new technician profile.
+      allow create: if isProfileOwner()
+                    && isTechnician()
+                    && validProfile(request.resource.data)
+                    && request.resource.data.onboardingCompleted == false
+                    && request.resource.data.createdAt == request.time
+                    && request.resource.data.keys().hasOnly([
+                      'userId',
+                      'fullName',
+                      'phoneNumber',
+                      'profilePhotoUrl',
+                      'bio',
+                      'experienceRange',
+                      'serviceCategories',
+                      'cities',
+                      'serviceAreas',
+                      'availability',
+                      'onboardingCompleted',
+                      'createdAt',
+                      'updatedAt'
+                    ]);
+
+      // Update professional information or complete onboarding.
+      allow update: if isProfileOwner()
+                    && isTechnician()
+                    && validProfile(request.resource.data)
+                    && request.resource.data.createdAt
+                       == resource.data.createdAt
+                    && request.resource.data.diff(resource.data)
+                       .affectedKeys()
+                       .hasOnly([
+                         'fullName',
+                         'phoneNumber',
+                         'profilePhotoUrl',
+                         'businessName',
+                         'bio',
+                         'experienceRange',
+                         'serviceCategories',
+                         'cities',
+                         'serviceAreas',
+                         'availability',
+                         'onboardingCompleted',
+                         'updatedAt'
+                       ])
+                    && (
+                      request.resource.data.onboardingCompleted
+                      == resource.data.onboardingCompleted
+                      ||
+                      (
+                        resource.data.onboardingCompleted == false
+                        && request.resource.data.onboardingCompleted == true
+                      )
+                    );
+
+      allow delete: if false;
+    }
+  }
+}

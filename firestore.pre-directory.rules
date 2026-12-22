@@ -1,0 +1,225 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // USER PROFILES
+    match /users/{userId} {
+
+      function isProfileOwner() {
+        return request.auth != null
+               && request.auth.uid == userId;
+      }
+
+      // Read only your own user profile.
+      allow read: if isProfileOwner();
+
+      // Create initial user profile.
+      allow create: if isProfileOwner()
+                    && request.resource.data.keys().hasAll([
+                      'fullName',
+                      'email',
+                      'role',
+                      'profileCompleted',
+                      'createdAt'
+                    ])
+                    && request.resource.data.keys().hasOnly([
+                      'fullName',
+                      'email',
+                      'role',
+                      'profileCompleted',
+                      'createdAt'
+                    ])
+                    && request.resource.data.fullName is string
+                    && request.resource.data.fullName.size() >= 3
+                    && request.resource.data.email
+                       == request.auth.token.email
+                    && request.resource.data.role == null
+                    && request.resource.data.profileCompleted == false
+                    && request.resource.data.createdAt == request.time;
+
+      // Complete initial profile and select role.
+      allow update: if isProfileOwner()
+                    && resource.data.role == null
+                    && resource.data.profileCompleted == false
+                    && request.resource.data.diff(resource.data)
+                       .affectedKeys()
+                       .hasOnly([
+                         'role',
+                         'profileCompleted',
+                         'updatedAt'
+                       ])
+                    && request.resource.data.role
+                       in ['customer', 'technician']
+                    && request.resource.data.profileCompleted == true
+                    && request.resource.data.updatedAt == request.time;
+
+      // Update customer personal information.
+      // Email and account role remain unchanged.
+      allow update: if isProfileOwner()
+                    && resource.data.role == 'customer'
+                    && resource.data.profileCompleted == true
+                    && request.resource.data.diff(resource.data)
+                       .affectedKeys()
+                       .hasOnly([
+                         'fullName',
+                         'phoneNumber',
+                         'photoURL',
+                         'updatedAt'
+                       ])
+                    && request.resource.data.fullName is string
+                    && request.resource.data.fullName.size() >= 3
+                    && request.resource.data.updatedAt == request.time
+                    && (
+                      !('phoneNumber' in request.resource.data)
+                      || request.resource.data.phoneNumber is string
+                    )
+                    && (
+                      !('photoURL' in request.resource.data)
+                      || request.resource.data.photoURL is string
+                    );
+
+      allow delete: if false;
+
+      // CUSTOMER SAVED PROFESSIONALS
+      match /saved_professionals/{technicianId} {
+
+        function isCustomerOwner() {
+          return request.auth != null
+                 && request.auth.uid == userId
+                 && get(
+                   /databases/$(database)/documents/users/$(userId)
+                 ).data.role == 'customer';
+        }
+
+        // Read your own saved professionals.
+        allow read: if isCustomerOwner();
+
+        // Save a technician.
+        allow create: if isCustomerOwner()
+                      && request.resource.data.keys().hasOnly([
+                        'technicianId',
+                        'savedAt'
+                      ])
+                      && request.resource.data.keys().hasAll([
+                        'technicianId',
+                        'savedAt'
+                      ])
+                      && request.resource.data.technicianId == technicianId
+                      && request.resource.data.savedAt == request.time;
+
+        // Remove a saved technician.
+        allow delete: if isCustomerOwner();
+
+        // Saved documents cannot be modified.
+        allow update: if false;
+      }
+    }
+
+    // TECHNICIAN PROFESSIONAL PROFILES
+    match /technician_profiles/{userId} {
+
+      function isProfileOwner() {
+        return request.auth != null
+               && request.auth.uid == userId;
+      }
+
+      function isTechnician() {
+        return get(
+          /databases/$(database)/documents/users/$(userId)
+        ).data.role == 'technician';
+      }
+
+      function validProfile(data) {
+        return data.userId == userId
+               && data.fullName is string
+               && data.phoneNumber is string
+               && (data.profilePhotoUrl == null
+                   || data.profilePhotoUrl is string)
+               && data.bio is string
+               && data.experienceRange is string
+               && data.serviceCategories is list
+               && data.cities is list
+               && data.serviceAreas is list
+               && data.availability is map
+               && data.availability.keys().hasAll([
+                 'workingDays',
+                 'startTime',
+                 'endTime'
+               ])
+               && data.availability.workingDays is list
+               && data.availability.startTime is string
+               && data.availability.endTime is string
+               && data.onboardingCompleted is bool
+               && data.updatedAt == request.time;
+      }
+
+      // Technicians can read their own profiles.
+      // Customers can read completed technician profiles.
+      allow read: if (
+        isProfileOwner() && isTechnician()
+      ) || (
+        request.auth != null
+        && get(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        ).data.role == 'customer'
+        && resource.data.onboardingCompleted == true
+      );
+
+      // Create a new technician profile.
+      allow create: if isProfileOwner()
+                    && isTechnician()
+                    && validProfile(request.resource.data)
+                    && request.resource.data.onboardingCompleted == false
+                    && request.resource.data.createdAt == request.time
+                    && request.resource.data.keys().hasOnly([
+                      'userId',
+                      'fullName',
+                      'phoneNumber',
+                      'profilePhotoUrl',
+                      'bio',
+                      'experienceRange',
+                      'serviceCategories',
+                      'cities',
+                      'serviceAreas',
+                      'availability',
+                      'onboardingCompleted',
+                      'createdAt',
+                      'updatedAt'
+                    ]);
+
+      // Update professional information or complete onboarding.
+      allow update: if isProfileOwner()
+                    && isTechnician()
+                    && validProfile(request.resource.data)
+                    && request.resource.data.createdAt
+                       == resource.data.createdAt
+                    && request.resource.data.diff(resource.data)
+                       .affectedKeys()
+                       .hasOnly([
+                         'fullName',
+                         'phoneNumber',
+                         'profilePhotoUrl',
+                         'bio',
+                         'experienceRange',
+                         'serviceCategories',
+                         'cities',
+                         'serviceAreas',
+                         'availability',
+                         'onboardingCompleted',
+                         'updatedAt'
+                       ])
+                    && (
+                      request.resource.data.onboardingCompleted
+                      == resource.data.onboardingCompleted
+                      ||
+                      (
+                        resource.data.onboardingCompleted == false
+                        && request.resource.data.onboardingCompleted == true
+                      )
+                    );
+
+      allow delete: if false;
+    }
+  }
+}

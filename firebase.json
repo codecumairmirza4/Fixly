@@ -1,0 +1,54 @@
+{
+  "emulators": {
+    "auth": {"host": "127.0.0.1", "port": 9099},
+    "firestore": {"host": "127.0.0.1", "port": 8080},
+    "functions": {"host": "127.0.0.1", "port": 5001}
+  },
+  "firestore": {"rules": "firestore.rules", "indexes": "firestore.indexes.json"},
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "fixly-6caa8",
+          "appId": "1:120450960576:android:caec75ad2f2d399eff3125",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "ios": {
+        "default": {
+          "projectId": "fixly-6caa8",
+          "appId": "1:120450960576:ios:6c26217b3a9e28e5ff3125",
+          "uploadDebugSymbols": false,
+          "fileOutput": "ios/Runner/GoogleService-Info.plist"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "fixly-6caa8",
+          "configurations": {
+            "android": "1:120450960576:android:caec75ad2f2d399eff3125",
+            "ios": "1:120450960576:ios:6c26217b3a9e28e5ff3125"
+          }
+        }
+      }
+    }
+  },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "disallowLegacyRuntimeConfig": true,
+      "ignore": [
+        "node_modules",
+        ".git",
+        "firebase-debug.log",
+        "firebase-debug.*.log",
+        "*.local"
+      ],
+      "predeploy": [
+        "npm --prefix \"$RESOURCE_DIR\" run lint",
+        "npm --prefix \"$RESOURCE_DIR\" run build"
+      ]
+    }
+  ]
+}
