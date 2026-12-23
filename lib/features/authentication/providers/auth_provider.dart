@@ -90,6 +90,19 @@ class AuthProvider extends ChangeNotifier {
       return null;
     }
 
+    // Everyone may read their own profile, so a refusal means the saved
+    // sign-in is no longer valid.
+    try {
+      await getCurrentUserProfile();
+    } on FirebaseException catch (error) {
+      if (error.code != 'permission-denied' &&
+          error.code != 'unauthenticated') {
+        rethrow;
+      }
+      await _authService.signOut();
+      return null;
+    }
+
     if (!await recoverUserProfile()) throw StateError('Profile unavailable');
     final profile = await getCurrentUserProfile();
     if (profile == null) throw StateError('Profile unavailable');
