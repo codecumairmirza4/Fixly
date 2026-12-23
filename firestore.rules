@@ -81,6 +81,12 @@ service cloud.firestore {
       allow list: if request.auth != null && resource.data.technicianId == request.auth.uid;
     }
 
+    // Each side lists only its own bookings.
+    match /{parent=**}/bookings/{key} {
+      allow list: if request.auth != null && resource.data.customerId == request.auth.uid;
+      allow list: if request.auth != null && resource.data.technicianId == request.auth.uid;
+    }
+
     match /request_boards/{serviceKey}/cities/{city}/jobs/{id} {
       function matchesSource(job) {
         let source = getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/service_requests/$(id)).data;
@@ -266,10 +272,71 @@ service cloud.firestore {
         }
 
         match /bookings/{key} {
+          function changed(b, a, keys) {
+            return a.diff(b).affectedKeys().hasOnly(keys.concat(['updatedAt']));
+          }
+          function pendingFor(b, me) {
+            return 'proposal' in b && b.proposal.by != me && b.proposal.at > request.time;
+          }
+          // Steps either side may take. The accepted quote never changes.
+          function sharedStep(b, a, me) {
+            return (b.status == 'confirmed' && (
+                (changed(b, a, ['proposal']) && 'proposal' in a
+                  && a.proposal.keys().hasOnly(['by','at']) && a.proposal.by == me
+                  && a.proposal.at is timestamp && a.proposal.at > request.time
+                  && a.proposal.at < request.time + duration.value(180, 'd'))
+                || (changed(b, a, ['proposal']) && 'proposal' in b && !('proposal' in a))
+                || (changed(b, a, ['proposal','appointmentAt']) && pendingFor(b, me)
+                  && !('proposal' in a) && a.appointmentAt == b.proposal.at)))
+              || (b.status == 'in_progress' && changed(b, a, ['extra'])
+                && 'extra' in b && !('extra' in a))
+              || (b.status in ['confirmed','in_progress'] && a.status == 'cancelled'
+                && changed(b, a, ['status','cancelledAt','cancellation','proposal','extra'])
+                && a.cancelledAt == request.time && !('proposal' in a) && !('extra' in a)
+                && a.cancellation.keys().hasOnly(['by','reason']) && a.cancellation.by == me
+                && text(a.cancellation.reason, 300));
+          }
+          function technicianStep(b, a) {
+            return (b.status == 'confirmed' && a.status == 'in_progress'
+                && changed(b, a, ['status','startedAt']) && a.startedAt == request.time
+                && !('proposal' in b) && 'appointmentAt' in b
+                && request.time > b.appointmentAt - duration.value(2, 'h'))
+              || (b.status == 'in_progress' && a.status == 'in_progress'
+                && changed(b, a, ['extra']) && !('extra' in b) && 'extra' in a
+                && a.extra.keys().hasOnly(['amount','note']) && a.extra.amount is int
+                && a.extra.amount > 0 && a.extra.amount <= 10000000 && text(a.extra.note, 300)
+                && b.get('extras', []).size() < 10)
+              || (b.status == 'in_progress' && a.status == 'finished'
+                && changed(b, a, ['status','finishedAt','issue']) && a.finishedAt == request.time
+                && !('extra' in b) && !('issue' in a))
+              || (b.status == 'finished' && a.status == 'completed'
+                && changed(b, a, ['status','completedAt']) && a.completedAt == request.time
+                && request.time > b.finishedAt + duration.value(7, 'd'));
+          }
+          function customerStep(b, a) {
+            return (b.status == 'in_progress' && a.status == 'in_progress' && 'extra' in b
+                && changed(b, a, ['extra','extras']) && !('extra' in a)
+                && a.extras == b.get('extras', []).concat([b.extra]))
+              || (b.status == 'finished' && a.status == 'completed'
+                && changed(b, a, ['status','completedAt']) && a.completedAt == request.time)
+              || (b.status == 'finished' && a.status == 'in_progress'
+                && changed(b, a, ['status','finishedAt','issue'])
+                && !('finishedAt' in a) && text(a.issue, 300));
+          }
           allow get: if key == 'confirmed' && (customer() || selectedTechnician());
+          allow update: if key == 'confirmed' && customer()
+            && request.resource.data.updatedAt == request.time
+            && (sharedStep(resource.data, request.resource.data, 'customer')
+              || customerStep(resource.data, request.resource.data));
+          allow update: if key == 'confirmed' && request.auth != null
+            && resource.data.technicianId == request.auth.uid
+            && request.resource.data.updatedAt == request.time
+            && (sharedStep(resource.data, request.resource.data, 'technician')
+              || technicianStep(resource.data, request.resource.data));
           allow create: if key == 'confirmed' && customer() && openRequest(get(source()).data)
             && winner(request.resource.data.technicianId)
-            && request.resource.data.keys().hasOnly(['technicianId','quote','createdAt','status','preferredAt','serviceId'])
+            && request.resource.data.keys().hasOnly(['customerId','technicianId','quote','createdAt','status','preferredAt','serviceId'])
+            && request.resource.data.customerId == userId
             && request.resource.data.status == 'confirmed' && request.resource.data.createdAt == request.time
             && request.resource.data.serviceId == get(source()).data.serviceId
             && request.resource.data.preferredAt == get(source()).data.preferredAt
@@ -289,7 +356,9 @@ service cloud.firestore {
           && existsAfter(/databases/$(database)/documents/users/$(userId)/service_requests/$(requestId)/private/address);
 
         match /private/{key} {
-          allow get: if key == 'address' && (customer() || selectedTechnician());
+          // The technician keeps the address only while the job is open.
+          allow get: if key == 'address' && (customer() || (selectedTechnician()
+            && get(booking()).data.status in ['confirmed','in_progress','finished']));
           allow create: if customer() && key == 'address'
             && !exists(/databases/$(database)/documents/users/$(userId)/service_requests/$(requestId))
             && existsAfter(/databases/$(database)/documents/users/$(userId)/service_requests/$(requestId))

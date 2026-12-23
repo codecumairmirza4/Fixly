@@ -14,19 +14,6 @@ class QuotationService {
   DocumentReference<Map<String, dynamic>> get job => api.requests.doc(id);
   CollectionReference<Map<String, dynamic>> get quotes =>
       job.collection('request_quotes');
-  static Stream<List<RequestRecord>> confirmed(
-    String uid,
-  ) => RequestService(uid).requests
-      .where('status', isEqualTo: 'booked')
-      .snapshots()
-      .map(
-        (page) =>
-            page.docs.map((row) => RequestRecord(row.id, row.data())).toList()
-              ..sort(
-                (a, b) => (b.time('acceptedAt') ?? b.time('createdAt')!)
-                    .compareTo(a.time('acceptedAt') ?? a.time('createdAt')!),
-              ),
-      );
   static const server = GetOptions(source: Source.server);
   Future<RequestRecord> request() async =>
       RequestRecord(id, (await job.get(server)).data()!);
@@ -92,6 +79,7 @@ class QuotationService {
       tx.set(job.collection('bookings').doc('confirmed'), {
         'status': 'confirmed',
         'createdAt': FieldValue.serverTimestamp(),
+        'customerId': owner,
         'technicianId': shown.tech,
         'quote': {...data, 'status': 'accepted'},
         'preferredAt': source['preferredAt'],

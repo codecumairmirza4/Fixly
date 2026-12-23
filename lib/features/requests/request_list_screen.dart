@@ -1,3 +1,4 @@
+import '../bookings/booking_screen.dart';
 import '../quotations/quotation_screen.dart';
 
 import 'dart:async';
@@ -369,12 +370,20 @@ class _RequestState extends State<_Requests> {
                       discovery
                           ? 'Quotation'
                           : status == 'Booked'
-                          ? 'View confirmed booking'
+                          ? 'View booking'
                           : 'Compare quotations',
                     ),
                     onPressed: busy
                         ? null
                         : () async {
+                            if (status == 'Booked') {
+                              await openBooking(
+                                context,
+                                owner: widget.uid,
+                                request: record.id,
+                              );
+                              return;
+                            }
                             await openQuotes(
                               context,
                               request: record,

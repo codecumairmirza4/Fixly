@@ -1,5 +1,14 @@
 {
-  "indexes": [],
+  "indexes": [
+    {"collectionGroup": "bookings", "queryScope": "COLLECTION_GROUP", "fields": [
+      {"fieldPath": "customerId", "order": "ASCENDING"},
+      {"fieldPath": "createdAt", "order": "DESCENDING"}
+    ]},
+    {"collectionGroup": "bookings", "queryScope": "COLLECTION_GROUP", "fields": [
+      {"fieldPath": "technicianId", "order": "ASCENDING"},
+      {"fieldPath": "createdAt", "order": "DESCENDING"}
+    ]}
+  ],
   "fieldOverrides": [
     {
       "collectionGroup": "request_quotes",

@@ -2,12 +2,13 @@
 const assert = require("node:assert/strict");
 const project = "demo-fixly";
 assert.equal(process.env.GCLOUD_PROJECT, project);
-assert.equal(process.env.FIRESTORE_EMULATOR_HOST, "127.0.0.1:8080");
-assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, "127.0.0.1:9099");
+const {FIRESTORE_EMULATOR_HOST: store, FIREBASE_AUTH_EMULATOR_HOST: auth} = process.env;
+assert.match(store, /^127\.0\.0\.1:\d+$/);
+assert.match(auth, /^127\.0\.0\.1:\d+$/);
 const {initializeApp} = require("firebase-admin/app");
 const {getFirestore} = require("firebase-admin/firestore");
 const db = getFirestore(initializeApp({projectId: project}));
-const root = "http://127.0.0.1:8080/v1/projects/demo-fixly/databases/(default)/documents";
+const root = "http://"+store+"/v1/projects/demo-fixly/databases/(default)/documents";
 const directory = root+"/public_technicians";
 
 async function call(url, token, status, method="GET", body) {
@@ -20,7 +21,7 @@ async function call(url, token, status, method="GET", body) {
 }
 
 async function account(role) {
-  const r = await call("http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo",
+  const r = await call("http://"+auth+"/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo",
     null,200,"POST",{returnSecureToken:true});
   const {localId:id,idToken:token} = await r.json();
   await db.doc("users/"+id).set({role,profileCompleted:true});
@@ -219,7 +220,7 @@ async function run() {
       {update:{name:prefix+pathQ,fields:{technicianId:fields.technicianId,status:{stringValue:"booked"}}},
         updateMask:{fieldPaths:["status","technicianId"]},updateTransforms:[{fieldPath:"acceptedAt",setToServerValue:"REQUEST_TIME"}]},
       {update:{name:prefix+offer(t),fields:accepted}},
-      {update:{name:prefix+bookingPath,fields:{status:{stringValue:"confirmed"},technicianId:fields.technicianId,
+      {update:{name:prefix+bookingPath,fields:{status:{stringValue:"confirmed"},customerId:{stringValue:a.id},technicianId:fields.technicianId,
         preferredAt:requestFields.preferredAt,serviceId:requestFields.serviceId,quote:{mapValue:{fields:accepted}}}},
         updateTransforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]},
       {delete:prefix+boardPath+"market"}];

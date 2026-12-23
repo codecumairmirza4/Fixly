@@ -8,20 +8,24 @@ import '../../features/authentication/screens/login_screen.dart';
 import '../../features/authentication/screens/signup_screen.dart';
 import '../../features/customer/screens/customer_home_screen.dart';
 import '../../features/technician/screens/technician_onboarding_screen.dart';
-import '../../features/splash/splash_screen.dart';
+import '../../features/splash/startup_screen.dart';
 import '../../features/onboarding/onboarding_screen.dart';
 import '../../features/role_selection/role_selection_screen.dart';
 
 class AppRouter {
   AppRouter._();
 
+  // Debug only: flutter run --dart-define=FIXLY_DEV_MENU=true
+  static const _showDevMenu =
+      kDebugMode && bool.fromEnvironment('FIXLY_DEV_MENU');
+
   static GoRouter createRouter({required bool hasSeenOnboarding}) {
     return GoRouter(
-      initialLocation: kDebugMode ? '/dev' : '/',
+      initialLocation: _showDevMenu ? '/dev' : '/',
 
       routes: [
         // Development Menu
-        if (kDebugMode)
+        if (_showDevMenu)
           GoRoute(
             path: '/dev',
             name: 'development',
@@ -35,15 +39,7 @@ class AppRouter {
           path: '/',
           name: 'splash',
           builder: (context, state) {
-            return SplashScreen(
-              onFinished: () {
-                if (hasSeenOnboarding) {
-                  context.go('/login');
-                } else {
-                  context.go('/onboarding');
-                }
-              },
-            );
+            return StartupScreen(hasSeenOnboarding: hasSeenOnboarding);
           },
         ),
 

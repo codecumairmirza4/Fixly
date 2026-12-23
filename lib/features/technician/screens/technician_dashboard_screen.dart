@@ -1,3 +1,4 @@
+import '../../bookings/booking_screen.dart';
 import '../../quotations/quotation_screen.dart';
 import '../../requests/request_list_screen.dart';
 import '../../../shared/widgets/buttons/dashboard_navigation.dart';
@@ -602,10 +603,21 @@ class _TechnicianWorkspaceState extends State<TechnicianWorkspace> {
                   leading: CircleAvatar(
                     backgroundColor: scheme.primary.withValues(alpha: .09),
                     foregroundColor: scheme.primary,
+                    child: const Icon(Icons.event_available_outlined),
+                  ),
+                  title: const Text('My bookings'),
+                  subtitle: const Text('Appointments, active jobs and history'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => openTechnicianBookings(context),
+                ),
+                ListTile(
+                  leading: CircleAvatar(
+                    backgroundColor: scheme.primary.withValues(alpha: .09),
+                    foregroundColor: scheme.primary,
                     child: const Icon(Icons.receipt_long_outlined),
                   ),
                   title: const Text('My quotations'),
-                  subtitle: const Text('Manage offers and confirmed work'),
+                  subtitle: const Text('Manage your offers'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => openQuotes(context, technician: data),
                 ),

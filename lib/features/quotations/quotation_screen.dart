@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../authentication/providers/auth_provider.dart';
+import '../bookings/booking_screen.dart';
 import '../catalogue/service_catalogue.dart';
 import '../requests/request_record.dart';
 import 'quotation.dart';
@@ -61,7 +62,6 @@ class _QuotesState extends State<_Quotes> {
   final history = <QuoteDoc>[];
   bool busy = false, editing = false, more = false, failed = false;
   String? error;
-  Map<String, dynamic>? address;
   late final Timer timer;
   @override
   void initState() {
@@ -104,9 +104,6 @@ class _QuotesState extends State<_Quotes> {
         offers = mine == null ? [] : [mine];
         if (mine != null) {
           job = await api.request();
-          if (mine.data['status'] == 'accepted') {
-            address = await api.api.address(job!.id);
-          }
         }
       } else {
         job = await api.request();
@@ -202,7 +199,7 @@ class _QuotesState extends State<_Quotes> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              status == 'Accepted' ? 'Booking confirmed' : status,
+              status,
               style: TextStyle(
                 color: theme.colorScheme.primary,
                 fontWeight: FontWeight.bold,
@@ -258,20 +255,14 @@ class _QuotesState extends State<_Quotes> {
             if (status == 'Accepted') ...[
               const Divider(),
               SelectableText('Booking reference  ${job!.id}'),
-              if (address != null)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.location_on_outlined),
-                  title: const Text('Service address'),
-                  subtitle: SelectableText(
-                    [
-                      address!['house'],
-                      address!['street'],
-                      job!.area.label,
-                      address!['landmark'],
-                    ].whereType<String>().where((s) => s.isNotEmpty).join(', '),
-                  ),
-                ),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: busy
+                    ? null
+                    : () =>
+                          openBooking(context, owner: owner, request: job!.id),
+                child: const Text('Open booking'),
+              ),
             ],
           ],
         ),
@@ -293,7 +284,6 @@ class _QuotesState extends State<_Quotes> {
         } else {
           job = null;
           offers = [];
-          address = null;
         }
         error = null;
         failed = false;
@@ -354,7 +344,7 @@ class _QuotesState extends State<_Quotes> {
                             .name,
                       ),
                       subtitle: Text(
-                        '${row.data()!['city']} · ${Quotation.price(Quotation(widget.uid, row.data()!).total)}\n${row.data()!['status'] == 'accepted' ? 'Booking confirmed' : 'View details and status'}',
+                        '${row.data()!['city']} · ${Quotation.price(Quotation(widget.uid, row.data()!).total)}\n${row.data()!['status'] == 'accepted' ? 'Accepted' : 'View details and status'}',
                       ),
                       isThreeLine: true,
                       trailing: const Icon(Icons.chevron_right),

@@ -4,9 +4,11 @@ import '../../technician/technician_details.dart';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/auth_service.dart';
 import '../services/user_profile_service.dart';
+import '../start_destination.dart';
 import '../../technician/services/technician_profile_service.dart';
 
 class AuthProvider extends ChangeNotifier {
@@ -40,6 +42,7 @@ class AuthProvider extends ChangeNotifier {
   Future<bool> signInWithEmailPassword({
     required String email,
     required String password,
+    bool remember = true,
   }) async {
     _errorMessage = null;
     _setLoading(true);
@@ -49,6 +52,7 @@ class AuthProvider extends ChangeNotifier {
         email: email,
         password: password,
       );
+      await _setRemembered(remember);
 
       return true;
     } on FirebaseAuthException catch (e) {
@@ -60,6 +64,42 @@ class AuthProvider extends ChangeNotifier {
     } finally {
       _setLoading(false);
     }
+  }
+
+  static const _rememberKey = 'rememberSession';
+
+  // A failed preference write must not undo a successful sign-in.
+  Future<void> _setRemembered(bool value) async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setBool(_rememberKey, value);
+    } catch (error) {
+      debugPrint('Could not save the session preference: $error');
+    }
+  }
+
+  // Returns the signed-in account's route, or null when sign-in is needed.
+  // Throws when the account exists but its profile cannot be loaded.
+  Future<String?> restoreSession() async {
+    final user = await authStateChanges.first;
+    if (user == null) return null;
+
+    final preferences = await SharedPreferences.getInstance();
+    if (preferences.getBool(_rememberKey) == false) {
+      await _authService.signOut();
+      return null;
+    }
+
+    if (!await recoverUserProfile()) throw StateError('Profile unavailable');
+    final profile = await getCurrentUserProfile();
+    if (profile == null) throw StateError('Profile unavailable');
+
+    if (profile['role'] == 'technician') {
+      publishTechnicianCard().catchError(
+        (Object error) => debugPrint('Listing sync failed: $error'),
+      );
+    }
+    return accountRoute(profile);
   }
 
   // Create account and initial Firestore profile.
@@ -77,6 +117,8 @@ class AuthProvider extends ChangeNotifier {
         email: email,
         password: password,
       );
+
+      await _setRemembered(true);
 
       final user = credential.user;
 

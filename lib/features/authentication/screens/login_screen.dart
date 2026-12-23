@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/auth_provider.dart';
+import '../start_destination.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../shared/widgets/inputs/app_text_field.dart';
 import '../../../shared/widgets/buttons/primary_button.dart';
@@ -116,6 +117,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final success = await authProvider.signInWithEmailPassword(
       email: _identifierController.text.trim(),
       password: _passwordController.text,
+      remember: _rememberMe,
     );
 
     if (!mounted) return;
@@ -181,13 +183,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
     }
 
-    if (profileCompleted && (role == 'customer' || role == 'technician')) {
-      context.go(
-        Uri(path: '/dashboard', queryParameters: {'role': role}).toString(),
-      );
-    } else {
-      context.go('/role-selection');
-    }
+    context.go(accountRoute(profile));
   }
 
   void _sendEmailLink() {
